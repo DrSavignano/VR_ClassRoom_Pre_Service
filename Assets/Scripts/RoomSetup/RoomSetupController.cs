@@ -141,7 +141,7 @@ namespace BugFreeProductions.Tools
                 ? new RoomShape(corners, blankRoomSize.y)
                 : RoomShape.Rectangle(blankRoomSize.x, blankRoomSize.z, blankRoomSize.y);
 
-            foreach (PlacableFactoryItem item in FindObjectsOfType<PlacableFactoryItem>())
+            foreach (PlacableFactoryItem item in FindObjectsByType<PlacableFactoryItem>(FindObjectsSortMode.None))
             {
                 if (item.ID == saves.RoomID)
                 {

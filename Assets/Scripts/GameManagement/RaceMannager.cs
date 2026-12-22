@@ -21,7 +21,7 @@ public class RaceMannager : MonoBehaviour
     // Make sure there is one Race Mannager
     protected void SingleRaceManager()
     {
-        RaceMannager[] rms = FindObjectsOfType<RaceMannager>();
+        RaceMannager[] rms = FindObjectsByType<RaceMannager>(FindObjectsSortMode.None);
         if (rms.Length > 1)
         {
             Destroy(gameObject);

@@ -63,7 +63,7 @@ namespace BugFreeProductions.Tools
         protected void SingleRacePlayerManager()
         {
              
-            List<PlayerManager> pms = FindObjectsOfType<PlayerManager>().ToList();
+            List<PlayerManager> pms = FindObjectsByType<PlayerManager>(FindObjectsSortMode.None).ToList();
             pms.Remove(this);
 
             foreach (PlayerManager p in pms)
