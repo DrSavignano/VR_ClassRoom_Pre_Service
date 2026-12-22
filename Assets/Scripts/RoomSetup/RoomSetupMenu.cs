@@ -7,65 +7,85 @@ using UnityEngine.UI;
 namespace BugFreeProductions.Tools
 {
     /// <summary>
-    /// The inventory bar that floats low in front of the teacher: categories on top, the items of the
-    /// selected category below, and the buttons that work right now. Shrinks to the button line when closed.
+    /// The workshop display, laid out like Fallout 4's: what is in the room along the top, the menu low in
+    /// front of the teacher, details of the selection beside it, and the buttons that work right now below.
     /// </summary>
     public class RoomSetupMenu : MonoBehaviour
     {
-        private const float WIDTH = 900;
+        private const float WIDTH = 1240;
         private const float UNITS_PER_PIXEL = 0.001f;
-        private const float CARD_WIDTH = 210;
+        private const float VR_UNITS_PER_PIXEL = 0.00075f;
+        private const float DESKTOP_DISTANCE = 0.8f;
+        private const float CARD_WIDTH = 170;
+        private const float CARD_AREA = 860;
         private const int IN_FRONT = 100;
 
         private static readonly Color GREEN = new Color(0.35f, 1f, 0.55f);
-        private static readonly Color DIM_GREEN = new Color(0.35f, 1f, 0.55f, 0.45f);
-        private static readonly Color PANEL = new Color(0.02f, 0.07f, 0.04f, 0.88f);
-        private static readonly Color CARD = new Color(0.35f, 1f, 0.55f, 0.08f);
-        private static readonly Color SELECTED_CARD = new Color(0.35f, 1f, 0.55f, 0.28f);
+        private static readonly Color DIM_GREEN = new Color(0.35f, 1f, 0.55f, 0.5f);
+        private static readonly Color LINE = new Color(0.35f, 1f, 0.55f, 0.35f);
+        private static readonly Color PANEL = new Color(0.02f, 0.07f, 0.04f, 0.8f);
+        private static readonly Color CARD = new Color(0.35f, 1f, 0.55f, 0.06f);
+        private static readonly Color SELECTED_CARD = new Color(0.35f, 1f, 0.55f, 0.3f);
+        private static readonly Color DARK = new Color(0.02f, 0.07f, 0.04f);
+
+        private static TMP_FontAsset font;
 
         private Transform head;
+        private Camera headCamera;
         private bool isVR;
         private RoomSetupInventory inventory;
 
-        // Drawn over the room, so furniture and walls near the teacher never hide the bar
+        // Drawn over the room, so furniture and walls near the teacher never hide the menu
         private Material panelMaterial;
         private Material textMaterial;
 
-        private GameObject itemPanel;
+        private RectTransform root;
+        private GameObject summaryPanel;
+        private GameObject menuPanel;
+        private RectTransform categoryRow;
         private RectTransform cardRow;
+        private TMP_Text roomName;
+        private TMP_Text summary;
+        private TMP_Text title;
+        private TMP_Text details;
         private TMP_Text hints;
-        private readonly List<TMP_Text> categoryLabels = new List<TMP_Text>();
-        private readonly List<GameObject> cards = new List<GameObject>();
+        private float fittedAspect;
 
         public void Build(Transform aHead, bool aIsVR, RoomSetupInventory anInventory)
         {
             head = aHead;
+            headCamera = head.GetComponent<Camera>();
             isVR = aIsVR;
             inventory = anInventory;
 
             Canvas canvas = gameObject.AddComponent<Canvas>();
             canvas.renderMode = RenderMode.WorldSpace;
             canvas.sortingOrder = IN_FRONT;
-            RectTransform root = (RectTransform)transform;
-            root.sizeDelta = new Vector2(WIDTH, 400);
-            root.localScale = Vector3.one * UNITS_PER_PIXEL;
+            root = (RectTransform)transform;
+            root.sizeDelta = new Vector2(WIDTH, 440);
+            root.localScale = Vector3.one * VR_UNITS_PER_PIXEL;
 
-            RectTransform hintBar = AddPanel(root, "Buttons", new Vector2(0, -172), new Vector2(WIDTH, 56), PANEL);
-            hints = AddText(hintBar, "Text", Vector2.zero, new Vector2(WIDTH - 30, 56), 22, GREEN);
+            Vector2 top = new Vector2(0.5f, 1);
+            Vector2 bottom = new Vector2(0.5f, 0);
 
-            RectTransform panel = AddPanel(root, "Inventory", new Vector2(0, 30), new Vector2(WIDTH, 336), PANEL);
-            itemPanel = panel.gameObject;
+            RectTransform summaryBar = AddPanel(root, "Summary", new Vector2(0, -20), new Vector2(WIDTH, 46), PANEL, top);
+            summaryPanel = summaryBar.gameObject;
+            roomName = AddText(summaryBar, "Room", new Vector2(-WIDTH / 2 + 220, 0), new Vector2(400, 46), 26, GREEN, TextAlignmentOptions.Left);
+            summary = AddText(summaryBar, "Counts", new Vector2(WIDTH / 2 - 420, 0), new Vector2(800, 46), 22, GREEN, TextAlignmentOptions.Right);
 
-            float tabWidth = WIDTH / inventory.Categories.Count;
-            for (int i = 0; i < inventory.Categories.Count; i++)
-            {
-                Vector2 position = new Vector2((i + 0.5f) * tabWidth - WIDTH / 2, 140);
-                categoryLabels.Add(AddText(panel, inventory.Categories[i], position, new Vector2(tabWidth, 40), 26, GREEN));
-                categoryLabels[i].text = inventory.Categories[i].ToUpperInvariant();
-            }
-            AddPanel(panel, "Line", new Vector2(0, 114), new Vector2(WIDTH - 40, 2), DIM_GREEN);
+            RectTransform hintBar = AddPanel(root, "Buttons", new Vector2(0, 20), new Vector2(WIDTH, 46), PANEL, bottom);
+            hints = AddText(hintBar, "Text", Vector2.zero, new Vector2(WIDTH - 30, 46), 21, GREEN, TextAlignmentOptions.Center);
 
-            cardRow = AddPanel(panel, "Items", new Vector2(0, -26), new Vector2(WIDTH, 260), Color.clear);
+            RectTransform menu = AddPanel(root, "Menu", new Vector2(0, 74), new Vector2(WIDTH, 262), PANEL, bottom);
+            menuPanel = menu.gameObject;
+            categoryRow = AddPanel(menu, "Categories", new Vector2(-(WIDTH - CARD_AREA) / 2, 105), new Vector2(CARD_AREA, 40), Color.clear);
+            AddPanel(menu, "Line", new Vector2(-(WIDTH - CARD_AREA) / 2, 80), new Vector2(CARD_AREA - 40, 2), LINE);
+            cardRow = AddPanel(menu, "Items", new Vector2(-(WIDTH - CARD_AREA) / 2, -26), new Vector2(CARD_AREA, 200), Color.clear);
+
+            float detailX = CARD_AREA / 2;
+            AddPanel(menu, "Divider", new Vector2(detailX - (WIDTH - CARD_AREA) / 2, 0), new Vector2(2, 222), LINE);
+            title = AddText(menu, "Title", new Vector2(detailX, 84), new Vector2(WIDTH - CARD_AREA - 50, 60), 30, GREEN, TextAlignmentOptions.Left);
+            details = AddText(menu, "Details", new Vector2(detailX, -36), new Vector2(WIDTH - CARD_AREA - 50, 170), 22, GREEN, TextAlignmentOptions.TopLeft);
 
             Follow(1);
         }
@@ -81,35 +101,37 @@ namespace BugFreeProductions.Tools
             Follow(1 - Mathf.Exp(-6 * Time.deltaTime));
         }
 
-        /// <summary>
-        /// Shows the current selection.
-        /// </summary>
-        /// <param name="countInRoom">Gives how many of an item are already placed</param>
-        public void ShowInventory(bool isOpen, System.Func<string, int> countInRoom)
+        /// <param name="isOpen">False hides everything but the buttons</param>
+        /// <param name="isMenuInUse">False while furniture from the room is being moved</param>
+        /// <param name="countInRoom">Gives how many of an item stand in the room, or of a whole category without an id</param>
+        /// <param name="size">Size of the item in hand</param>
+        public void Show(bool isOpen, bool isMenuInUse, string aRoomName, System.Func<string, string, int> countInRoom, Vector3 size)
         {
-            itemPanel.SetActive(isOpen);
-            if (!isOpen)
-            {
-                return;
-            }
+            summaryPanel.SetActive(isOpen);
+            menuPanel.SetActive(isMenuInUse);
 
-            for (int i = 0; i < categoryLabels.Count; i++)
+            roomName.text = aRoomName.ToUpperInvariant();
+            summary.text = string.Empty;
+            foreach (string category in inventory.Categories)
             {
-                bool isSelected = i == inventory.CategoryIndex;
-                categoryLabels[i].color = isSelected ? GREEN : DIM_GREEN;
-                categoryLabels[i].fontStyle = isSelected ? FontStyles.Bold : FontStyles.Normal;
+                summary.text += $"{category.ToUpperInvariant()}  <b>{countInRoom(category, null)}</b>     ";
             }
+            summary.text = summary.text.TrimEnd();
 
-            foreach (GameObject card in cards)
+            ShowCategories();
+            ShowItems();
+
+            string selected = inventory.Categories[inventory.CategoryIndex];
+            if (inventory.IsCategoryOpen)
             {
-                Destroy(card);
+                string id = inventory.Selected.Id;
+                title.text = $"<b>{inventory.Selected.name.ToUpperInvariant()}</b>";
+                details.text = $"WIDTH   <b>{size.x:0.0} m</b>\nDEPTH   <b>{size.z:0.0} m</b>\nHEIGHT   <b>{size.y:0.0} m</b>\nIN ROOM   <b>{countInRoom(selected, id)}</b>";
             }
-            cards.Clear();
-
-            for (int i = 0; i < inventory.Items.Count; i++)
+            else
             {
-                float x = (i - (inventory.Items.Count - 1) / 2f) * (CARD_WIDTH + 16);
-                AddCard(inventory.Items[i], x, i == inventory.ItemIndex, countInRoom(inventory.Items[i].Id));
+                title.text = $"<b>{selected.ToUpperInvariant()}</b>";
+                details.text = $"TO CHOOSE FROM   <b>{inventory.Items.Count}</b>\nIN ROOM   <b>{countInRoom(selected, null)}</b>";
             }
         }
 
@@ -121,40 +143,118 @@ namespace BugFreeProductions.Tools
             }
         }
 
-        private void AddCard(ItemSO item, float x, bool isSelected, int count)
+        public static string Key(string button, string action)
         {
-            RectTransform card = AddPanel(cardRow, item.name, new Vector2(x, 0), new Vector2(CARD_WIDTH, 240),
-                isSelected ? SELECTED_CARD : CARD);
-            cards.Add(card.gameObject);
-
-            RectTransform picture = AddPanel(card, "Picture", new Vector2(0, 38), new Vector2(150, 150), Color.white);
-            Image image = picture.GetComponent<Image>();
-            image.sprite = item.Sprite;
-            image.preserveAspect = true;
-
-            AddText(card, "Name", new Vector2(0, -62), new Vector2(CARD_WIDTH - 10, 50), 20, GREEN).text = item.name;
-            AddText(card, "Count", new Vector2(0, -101), new Vector2(CARD_WIDTH - 10, 26), 18, DIM_GREEN).text =
-                "In room: " + count;
+            return $"   <b>{button})</b> {action}   ";
         }
 
-        // Stays low in front of the teacher and catches up smoothly, so it does not feel stuck to the face.
+        public static string Warning(string text)
+        {
+            return $"   <color=#FF6A55><b>{text}</b></color>   ";
+        }
+
+        // The level in use has a filled selection. The category above an open item is only outlined.
+        private void ShowCategories()
+        {
+            Clear(categoryRow);
+            float width = (CARD_AREA - 40) / inventory.Categories.Count;
+            for (int i = 0; i < inventory.Categories.Count; i++)
+            {
+                bool isSelected = i == inventory.CategoryIndex;
+                bool isFilled = isSelected && !inventory.IsCategoryOpen;
+                Vector2 position = new Vector2((i + 0.5f) * width - (CARD_AREA - 40) / 2, 0);
+                RectTransform tab = AddPanel(categoryRow, "Category", position, new Vector2(width - 10, 36), isFilled ? GREEN : Color.clear);
+                if (isSelected && !isFilled)
+                {
+                    AddFrame(tab, 2, GREEN);
+                }
+
+                string name = inventory.Categories[i].ToUpperInvariant();
+                AddText(tab, "Name", Vector2.zero, tab.sizeDelta, 24, isFilled ? DARK : isSelected ? GREEN : DIM_GREEN, TextAlignmentOptions.Center)
+                    .text = isSelected ? $"<b>{name}</b>" : name;
+            }
+        }
+
+        private void ShowItems()
+        {
+            Clear(cardRow);
+            for (int i = 0; i < inventory.Items.Count; i++)
+            {
+                bool isSelected = inventory.IsCategoryOpen && i == inventory.ItemIndex;
+                ItemSO item = inventory.Items[i];
+                Vector2 position = new Vector2((i - (inventory.Items.Count - 1) / 2f) * (CARD_WIDTH + 24), 0);
+                RectTransform card = AddPanel(cardRow, "Item", position, new Vector2(CARD_WIDTH, 184), isSelected ? SELECTED_CARD : CARD);
+                AddFrame(card, isSelected ? 3 : 1, isSelected ? GREEN : LINE);
+
+                Color picture = new Color(1, 1, 1, inventory.IsCategoryOpen && !isSelected ? 0.45f : 1);
+                Image image = AddPanel(card, "Picture", new Vector2(0, 18), new Vector2(130, 130), picture).GetComponent<Image>();
+                image.sprite = item.Sprite;
+                image.preserveAspect = true;
+
+                AddText(card, "Name", new Vector2(0, -70), new Vector2(CARD_WIDTH - 8, 30), 19, isSelected ? GREEN : DIM_GREEN, TextAlignmentOptions.Center)
+                    .text = item.name;
+            }
+        }
+
+        private static void Clear(RectTransform row)
+        {
+            foreach (Transform child in row)
+            {
+                // Hidden first: it is only destroyed when the frame ends.
+                child.gameObject.SetActive(false);
+                Destroy(child.gameObject);
+            }
+        }
+
+        // In a headset the menu stays low in front of the teacher and catches up smoothly, so it does not
+        // feel stuck to the face. On a flat screen it is part of the screen.
         private void Follow(float amount)
         {
-            float distance = isVR ? 0.85f : 0.8f;
-            float drop = isVR ? 0.42f : 0.24f;
+            if (!isVR)
+            {
+                FitScreen();
+                transform.SetPositionAndRotation(head.position + head.forward * DESKTOP_DISTANCE, head.rotation);
+                return;
+            }
 
-            Vector3 forward = isVR ? RoomShape.Direction(head.eulerAngles.y) : head.forward;
-            Vector3 down = isVR ? Vector3.down : -head.up;
-            Vector3 position = head.position + forward * distance + down * drop;
-            Quaternion rotation = Quaternion.LookRotation(position - head.position, isVR ? Vector3.up : head.up);
+            Vector3 position = head.position + RoomShape.Direction(head.eulerAngles.y) * 0.85f + Vector3.down * 0.36f;
+            Quaternion rotation = Quaternion.LookRotation(position - head.position, Vector3.up);
+            transform.position = Vector3.Lerp(transform.position, position, amount);
+            transform.rotation = Quaternion.Slerp(transform.rotation, rotation, amount);
+        }
 
-            // On a flat screen the bar is part of the screen, so any lag would look like shaking.
-            float step = isVR ? amount : 1;
-            transform.position = Vector3.Lerp(transform.position, position, step);
-            transform.rotation = Quaternion.Slerp(transform.rotation, rotation, step);
+        // Covers the whole view, and gets smaller where the bars would be wider than the window.
+        private void FitScreen()
+        {
+            if (Mathf.Approximately(fittedAspect, headCamera.aspect))
+            {
+                return;
+            }
+            fittedAspect = headCamera.aspect;
+
+            float height = 2 * DESKTOP_DISTANCE * Mathf.Tan(headCamera.fieldOfView / 2 * Mathf.Deg2Rad);
+            float width = height * fittedAspect;
+            float scale = Mathf.Min(UNITS_PER_PIXEL, width / (WIDTH + 40));
+            root.localScale = Vector3.one * scale;
+            root.sizeDelta = new Vector2(width, height) / scale;
+        }
+
+        private void AddFrame(RectTransform panel, float thickness, Color color)
+        {
+            Vector2 size = panel.sizeDelta;
+            AddPanel(panel, "Top", new Vector2(0, (size.y - thickness) / 2), new Vector2(size.x, thickness), color);
+            AddPanel(panel, "Bottom", new Vector2(0, (thickness - size.y) / 2), new Vector2(size.x, thickness), color);
+            AddPanel(panel, "Left", new Vector2((thickness - size.x) / 2, 0), new Vector2(thickness, size.y), color);
+            AddPanel(panel, "Right", new Vector2((size.x - thickness) / 2, 0), new Vector2(thickness, size.y), color);
         }
 
         private RectTransform AddPanel(Transform parent, string name, Vector2 position, Vector2 size, Color color)
+        {
+            return AddPanel(parent, name, position, size, color, new Vector2(0.5f, 0.5f));
+        }
+
+        /// <param name="anchor">The point of the parent that the same point of the panel is placed from</param>
+        private RectTransform AddPanel(Transform parent, string name, Vector2 position, Vector2 size, Color color, Vector2 anchor)
         {
             Image image = new GameObject(name).AddComponent<Image>();
             image.color = color;
@@ -164,23 +264,38 @@ namespace BugFreeProductions.Tools
             }
             image.material = panelMaterial;
             image.raycastTarget = false;
-            return Place(image.rectTransform, parent, position, size);
+            return Place(image.rectTransform, parent, position, size, anchor);
         }
 
-        private TMP_Text AddText(Transform parent, string name, Vector2 position, Vector2 size, float fontSize, Color color)
+        private TMP_Text AddText(Transform parent, string name, Vector2 position, Vector2 size, float fontSize, Color color, TextAlignmentOptions alignment)
         {
             TextMeshProUGUI text = new GameObject(name).AddComponent<TextMeshProUGUI>();
+            UseFont(text);
+            text.fontSize = fontSize;
+            text.color = color;
+            text.alignment = alignment;
+            text.raycastTarget = false;
+            Place(text.rectTransform, parent, position, size, new Vector2(0.5f, 0.5f));
+            return text;
+        }
+
+        // Without the narrow font, the text keeps TextMesh Pro's own.
+        private void UseFont(TMP_Text text)
+        {
+            if (font == null)
+            {
+                Font file = Resources.Load<Font>("RoomSetupLook/RobotoCondensed");
+                font = file != null ? TMP_FontAsset.CreateFontAsset(file) : null;
+            }
+            if (font != null)
+            {
+                text.font = font;
+            }
             if (textMaterial == null)
             {
                 textMaterial = DrawnOverRoom(text.fontSharedMaterial);
             }
             text.fontSharedMaterial = textMaterial;
-            text.fontSize = fontSize;
-            text.color = color;
-            text.alignment = TextAlignmentOptions.Center;
-            text.raycastTarget = false;
-            Place(text.rectTransform, parent, position, size);
-            return text;
         }
 
         private static Material DrawnOverRoom(Material material)
@@ -190,9 +305,12 @@ namespace BugFreeProductions.Tools
             return copy;
         }
 
-        private static RectTransform Place(RectTransform rect, Transform parent, Vector2 position, Vector2 size)
+        private static RectTransform Place(RectTransform rect, Transform parent, Vector2 position, Vector2 size, Vector2 anchor)
         {
             rect.SetParent(parent, false);
+            rect.anchorMin = anchor;
+            rect.anchorMax = anchor;
+            rect.pivot = anchor;
             rect.sizeDelta = size;
             rect.anchoredPosition = position;
             return rect;

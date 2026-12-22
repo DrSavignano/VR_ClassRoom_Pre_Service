@@ -5,8 +5,10 @@ using UnityEngine.SceneManagement;
 namespace BugFreeProductions.Tools
 {
     /// <summary>
-    /// The teacher's room setup mode. Opens a blank room, or a saved one, and lets the teacher furnish it
-    /// from an inventory: pick an item, aim, place it, and pick it up again later to move it.
+    /// The teacher's room setup mode, which works like the workshop in Fallout 4. Opens a blank room, or a
+    /// saved one. The menu goes from categories down to items. Choosing an item puts a see-through copy
+    /// ahead of the teacher, ready to place. With the menu at its categories, furniture in the room can be
+    /// picked up again or put away.
     /// Every change is saved right away in the same file as other rooms (see JSONPlacementMannager).
     /// </summary>
     public class RoomSetupController : MonoBehaviour
@@ -14,68 +16,59 @@ namespace BugFreeProductions.Tools
         public const string SCENE_NAME = "RoomSetup";
 
         private const string DEFAULT_ROOM_NAME = "MyClassroom";
-        private const float TURN_STEP = 15f;
         private const float REACH = 30f;
-        private const float ALLOWED_OVERLAP = 0.02f;
-
-        // Just past the inventory bar, so looking down does not bring the item in hand up to the teacher's face
-        private const float HOLD_DISTANCE = 0.9f;
+        private const float HOLD_FOR_GROUP = 0.4f;
+        private const float CHAIR_REACH = 0.7f;
 
         [SerializeField] private Vector3 blankRoomSize = new Vector3(9, 3.2f, 7);
         [SerializeField] private Material floorMaterial;
         [SerializeField] private Material wallMaterial;
         [SerializeField] private Material ceilingMaterial;
 
+        private readonly List<RoomSetupItem> placedItems = new List<RoomSetupItem>();
+
         private RoomShape room;
         private RoomSetupInput input;
         private RoomSetupRig rig;
         private RoomSetupInventory inventory;
         private RoomSetupMenu menu;
-        private bool isInventoryOpen = true;
+        private RoomSetupSounds sounds;
+        private RoomSetupHand hand;
+        private bool isWorkshopOpen = true;
 
-        private readonly List<PlacableFactoryItem> placedItems = new List<PlacableFactoryItem>();
-        private readonly Collider[] nearby = new Collider[128];
+        private RoomSetupItem pointedItem;
 
-        // The item pointed at while the hand is empty
-        private PlacableFactoryItem pointedItem;
-
-        // The item in hand
-        private PlacableFactoryItem heldItem;
-        private Collider[] heldColliders;
-        private Bounds heldBounds;
-        private bool isHeldItemNew;
-        private bool canPlace;
-        private float heldYaw;
-        private Vector3 pickedUpPosition;
-        private Quaternion pickedUpRotation;
-
-        // New items keep the direction of the last one, so a row of desks lines up.
-        private float newItemYaw;
+        // The chairs at the table pointed at, and since when the select button is held on it
+        private List<RoomSetupItem> chairsAtTable = new List<RoomSetupItem>();
+        private bool isPressing;
+        private float pressTime;
 
         private void Start()
         {
+            inventory = new RoomSetupInventory();
+
             RemoveClassroomInput();
             LoadRoom();
             BuildRoom();
 
             input = new RoomSetupInput();
-            inventory = new RoomSetupInventory();
+            hand = new RoomSetupHand(room, placedItems);
 
             rig = new GameObject("Teacher").AddComponent<RoomSetupRig>();
-            rig.transform.position = room.Middle;
+            rig.transform.position = RoomSetupRig.StartPosition(room);
             rig.Build(input.IsVR);
 
+            sounds = new GameObject("Room Setup Sounds").AddComponent<RoomSetupSounds>();
             menu = new GameObject("Room Setup Menu").AddComponent<RoomSetupMenu>();
             menu.Build(rig.Head, input.IsVR, inventory);
 
             SaveRoom();
-            TakeSelectedItem();
-            RefreshInventory();
+            RefreshMenu();
         }
 
         private void Update()
         {
-            input.Read();
+            input.Read(IsMenuInUse);
 
             if (input.Leave)
             {
@@ -83,31 +76,35 @@ namespace BugFreeProductions.Tools
                 return;
             }
 
-            rig.Move(input, room, !input.IsVR || !isInventoryOpen, heldItem == null);
+            rig.Move(input, room);
 
-            if (input.ToggleInventory && (heldItem == null || isHeldItemNew))
+            if (input.ToggleWorkshop)
             {
-                ToggleInventory();
+                SetWorkshopOpen(!isWorkshopOpen);
             }
-            if (isInventoryOpen && input.Browse != Vector2Int.zero)
+            else if (input.Back)
             {
-                PutHeldItemBack();
-                inventory.Browse(input.Browse);
-                TakeSelectedItem();
-                RefreshInventory();
+                GoBack();
+            }
+            else if (IsMenuInUse && input.Browse != Vector2Int.zero)
+            {
+                BrowseMenu(input.Browse);
             }
 
-            if (heldItem != null)
+            if (hand.IsEmpty)
             {
-                UpdateHeldItem();
+                UpdatePointedItem();
             }
             else
             {
-                UpdatePointedItem();
+                UpdateHand();
             }
 
             menu.ShowHints(Hints());
         }
+
+        // While furniture from the room is being moved, the menu makes way.
+        private bool IsMenuInUse { get { return isWorkshopOpen && (hand.IsEmpty || hand.IsNew); } }
 
         #region Room
         // The classroom scene keeps its input manager, with its own menus and buttons, when scenes change.
@@ -153,8 +150,7 @@ namespace BugFreeProductions.Tools
                 }
                 else
                 {
-                    HoldStill(item);
-                    placedItems.Add(item);
+                    placedItems.Add(RoomSetupItem.Prepare(item, inventory.CategoryOf(item.ID)));
                 }
             }
         }
@@ -174,7 +170,7 @@ namespace BugFreeProductions.Tools
 
         private void LeaveRoom()
         {
-            PutHeldItemBack();
+            CancelHold();
 
             // Otherwise the room's furniture would load into the start menu.
             JSONPlacementMannager saves = JSONPlacementMannager.Instance;
@@ -189,9 +185,9 @@ namespace BugFreeProductions.Tools
             {
                 placements.Add(new ObjectPlacement(corner.x, 0, corner.z, 0, 0, 0, JSONPlacementMannager.Instance.RoomID));
             }
-            foreach (PlacableFactoryItem item in placedItems)
+            foreach (RoomSetupItem item in placedItems)
             {
-                placements.Add(item.ObjectPlacement());
+                placements.Add(item.Item.ObjectPlacement());
             }
 
             ObjectPlacementList list = new ObjectPlacementList { objectPlacements = placements.ToArray() };
@@ -205,19 +201,143 @@ namespace BugFreeProductions.Tools
         }
         #endregion
 
-        #region Hand
-        private void ToggleInventory()
+        #region Menu
+        private void SetWorkshopOpen(bool isOpen)
         {
-            isInventoryOpen = !isInventoryOpen;
+            CancelHold();
+            PointAt(null);
+            isWorkshopOpen = isOpen;
+            if (isOpen)
+            {
+                sounds.Open();
+            }
+            else
+            {
+                sounds.Close();
+            }
+            RefreshMenu();
+        }
 
-            // Closing keeps the item in hand, so the teacher can walk somewhere else to place it.
-            if (isInventoryOpen && heldItem == null)
+        // One level at a time: cancel a move, leave the category, close the workshop.
+        private void GoBack()
+        {
+            if (!hand.IsEmpty)
+            {
+                CancelHold();
+                sounds.Close();
+                RefreshMenu();
+            }
+            else if (isWorkshopOpen)
+            {
+                SetWorkshopOpen(false);
+            }
+        }
+
+        private void BrowseMenu(Vector2Int step)
+        {
+            if (!inventory.Browse(step))
+            {
+                return;
+            }
+
+            if (!hand.IsEmpty)
+            {
+                hand.Store();
+            }
+            if (inventory.IsCategoryOpen)
             {
                 TakeSelectedItem();
             }
-            RefreshInventory();
+
+            if (step.y == 0)
+            {
+                sounds.Browse();
+            }
+            else if (inventory.IsCategoryOpen)
+            {
+                sounds.Open();
+            }
+            else
+            {
+                sounds.Close();
+            }
+            RefreshMenu();
         }
 
+        // An item in hand and an open category go together: letting go of a new item closes its category.
+        private void CancelHold()
+        {
+            if (!hand.IsEmpty)
+            {
+                hand.Cancel();
+            }
+            if (inventory.IsCategoryOpen)
+            {
+                inventory.Browse(Vector2Int.up);
+            }
+        }
+
+        private void RefreshMenu()
+        {
+            menu.Show(isWorkshopOpen, IsMenuInUse, JSONPlacementMannager.Instance.RoomConfigPath, CountInRoom,
+                hand.IsEmpty ? Vector3.zero : hand.Size);
+        }
+
+        private int CountInRoom(string category, string id)
+        {
+            int count = 0;
+            foreach (RoomSetupItem item in placedItems)
+            {
+                if (item.Category == category && (id == null || item.Item.ID == id))
+                {
+                    count++;
+                }
+            }
+            return count;
+        }
+
+        private string Hints()
+        {
+            bool isVR = input.IsVR;
+            string select = isVR ? "A" : "E";
+            string store = isVR ? "X" : "R";
+            string back = isVR ? "B" : "TAB";
+            string workshop = isVR ? "Y" : "V";
+
+            if (!hand.IsEmpty)
+            {
+                string place = hand.CanPlace ? Key(select, "PLACE") : RoomSetupMenu.Warning("CAN'T PLACE HERE");
+                string turn = Key(isVR ? "TRIGGERS" : "LEFT / RIGHT CLICK", "TURN");
+                string distance = Key(isVR ? (hand.IsNew ? "GRIP + STICK" : "RIGHT STICK") : "WHEEL", "NEARER / FARTHER");
+                return place + turn + distance + (hand.IsNew ? string.Empty : Key(store, "STORE")) + Key(back, hand.IsNew ? "BACK" : "CANCEL");
+            }
+
+            string hint = string.Empty;
+            if (pointedItem != null && isWorkshopOpen)
+            {
+                hint = Key(select, "MOVE") + (chairsAtTable.Count > 0 ? Key("HOLD " + select, "MOVE WITH CHAIRS") : string.Empty) + Key(store, "STORE");
+            }
+            if (pointedItem != null && pointedItem.TryGetComponent(out PresentationScreen _))
+            {
+                return hint + Key(isVR ? "TRIGGERS" : "P / N", "CHANGE SLIDE");
+            }
+            if (hint != string.Empty)
+            {
+                return hint;
+            }
+
+            return isWorkshopOpen
+                ? Key(isVR ? "RIGHT STICK" : "ARROWS", "BROWSE") + Key(isVR ? "STICK DOWN" : "DOWN", "OPEN") + Key(workshop, "CLOSE WORKSHOP") + Key(isVR ? "MENU" : "M", "SAVE AND LEAVE")
+                : Key(workshop, "WORKSHOP") + Key(isVR ? "MENU" : "M", "SAVE AND LEAVE");
+        }
+
+        private static string Key(string button, string action)
+        {
+            return RoomSetupMenu.Key(button, action);
+        }
+        #endregion
+
+        #region Hand
         private void TakeSelectedItem()
         {
             FactoryItem item = null;
@@ -229,186 +349,85 @@ namespace BugFreeProductions.Tools
                 return;
             }
 
+            PointAt(null);
             PlacableFactoryItem placable = item.GetComponent<PlacableFactoryItem>();
             placable.FinalizePlacement();
-            HoldStill(placable);
-            Hold(placable, true, newItemYaw);
+            hand.Take(RoomSetupItem.Prepare(placable, inventory.Selected.Category));
+            hand.Aim(rig.Pointer, rig.Head.position, 0, 0);
         }
 
-        private void PickUp(PlacableFactoryItem item)
+        private void UpdateHand()
         {
-            isInventoryOpen = false;
-            placedItems.Remove(item);
-            pickedUpPosition = item.transform.position;
-            pickedUpRotation = item.transform.rotation;
-            Hold(item, false, item.transform.eulerAngles.y);
-            RefreshInventory();
-        }
-
-        private void Hold(PlacableFactoryItem item, bool isNew, float yaw)
-        {
-            PointAt(null);
-            heldItem = item;
-            heldColliders = item.GetComponentsInChildren<Collider>();
-            heldBounds = MeasureItem(item);
-            isHeldItemNew = isNew;
-            heldYaw = yaw;
-            canPlace = false;
-            item.GetComponent<PlacableItemHighlighter>().HighlighNegative();
-        }
-
-        private void UpdateHeldItem()
-        {
-            heldYaw += input.Turn * TURN_STEP;
-
-            bool fits = AimHeldItem();
-            SetCanPlace(fits && !IsTouchingOtherItem());
-
-            Vector3 center = heldItem.transform.TransformPoint(heldBounds.center);
-            rig.ShowPointer(center, canPlace ? Color.green : Color.red);
-
-            if (input.Select && canPlace)
+            hand.Aim(rig.Pointer, rig.Head.position, input.Turn, input.Distance);
+            if (hand.HasJustSnapped)
             {
-                PlaceHeldItem();
+                sounds.Browse();
             }
-            else if (input.PutAway)
-            {
-                isInventoryOpen = false;
-                PutHeldItemBack();
-                RefreshInventory();
-            }
-        }
 
-        private bool AimHeldItem()
-        {
-            Vector3 position;
-            bool fits;
-
-            if (heldItem.TryGetComponent(out WallPlacableFactoryItemBody wallBody))
+            // On a flat screen the item itself shows where the teacher aims.
+            if (input.IsVR)
             {
-                if (!room.TryWallPoint(rig.Pointer, out RoomShape.WallPoint wallPoint))
-                {
-                    return false;
-                }
-                fits = room.TryHangOnWall(wallPoint, heldBounds, wallBody.HangHeight, out position, out float wallYaw);
-                heldItem.transform.SetPositionAndRotation(position, Quaternion.Euler(0, wallYaw, 0));
+                rig.ShowPointer(hand.Center, hand.CanPlace ? Color.green : Color.red);
             }
             else
             {
-                if (!room.TryFloorPoint(rig.Pointer, out Vector3 floorPoint))
-                {
-                    return false;
-                }
-                floorPoint = RoomShape.KeepAway(floorPoint, heldYaw, heldBounds, rig.Head.position, HOLD_DISTANCE);
-                position = room.KeepInside(floorPoint, heldYaw, heldBounds);
-                fits = room.Contains(position);
-                heldItem.transform.SetPositionAndRotation(position, Quaternion.Euler(0, heldYaw, 0));
+                rig.HidePointer();
             }
-            return fits;
-        }
 
-        // Compares the real collider shapes, so a chair can be pushed under a desk.
-        private bool IsTouchingOtherItem()
-        {
-            Transform held = heldItem.transform;
-            int count = Physics.OverlapBoxNonAlloc(held.TransformPoint(heldBounds.center), heldBounds.extents, nearby,
-                held.rotation, ~0, QueryTriggerInteraction.Collide);
-
-            for (int i = 0; i < count; i++)
+            if (input.Select)
             {
-                PlacableFactoryItem other = nearby[i].GetComponentInParent<PlacableFactoryItem>();
-                if (other == null || other == heldItem)
+                if (hand.CanPlace)
                 {
-                    continue;
-                }
-
-                foreach (Collider part in heldColliders)
-                {
-                    if (Physics.ComputePenetration(
-                            part, part.transform.position, part.transform.rotation,
-                            nearby[i], nearby[i].transform.position, nearby[i].transform.rotation,
-                            out _, out float depth) && depth > ALLOWED_OVERLAP)
-                    {
-                        return true;
-                    }
-                }
-            }
-            return false;
-        }
-
-        private void SetCanPlace(bool value)
-        {
-            if (canPlace != value)
-            {
-                canPlace = value;
-                PlacableItemHighlighter highlighter = heldItem.GetComponent<PlacableItemHighlighter>();
-                if (canPlace)
-                {
-                    highlighter.HighlighPositive();
+                    PlaceHeldItem();
                 }
                 else
                 {
-                    highlighter.HighlighNegative();
+                    sounds.Blocked();
                 }
+            }
+            else if (input.Store && !hand.IsNew)
+            {
+                hand.Store();
+                sounds.Store();
+                SaveRoom();
+                RefreshMenu();
             }
         }
 
         private void PlaceHeldItem()
         {
-            bool wasNew = isHeldItemNew;
-            if (wasNew)
-            {
-                newItemYaw = heldYaw;
-            }
-
-            SetDown();
+            bool wasNew = hand.IsNew;
+            hand.Place();
+            sounds.Place();
             SaveRoom();
 
-            // Like placing from the workshop: with the inventory open, the next copy is ready at once.
-            if (wasNew && isInventoryOpen)
+            // The next copy is ready at once.
+            if (wasNew)
             {
                 TakeSelectedItem();
             }
-            RefreshInventory();
-        }
-
-        // A new item goes back to the inventory. An item that was picked up returns to where it stood.
-        private void PutHeldItemBack()
-        {
-            if (heldItem == null)
-            {
-                return;
-            }
-
-            if (isHeldItemNew)
-            {
-                heldItem.RemoveItem();
-                heldItem = null;
-            }
-            else
-            {
-                heldItem.transform.SetPositionAndRotation(pickedUpPosition, pickedUpRotation);
-                SetDown();
-            }
-        }
-
-        private void SetDown()
-        {
-            heldItem.GetComponent<PlacableItemHighlighter>().DeHighlight();
-            placedItems.Add(heldItem);
-            heldItem = null;
+            RefreshMenu();
         }
 
         private void UpdatePointedItem()
         {
-            PlacableFactoryItem item = null;
+            RoomSetupItem item = null;
             Ray pointer = rig.Pointer;
             Vector3 end = pointer.GetPoint(REACH);
 
             if (Physics.Raycast(pointer, out RaycastHit hit, REACH, ~0, QueryTriggerInteraction.Ignore))
             {
-                item = hit.collider.GetComponentInParent<PlacableFactoryItem>();
+                item = hit.collider.GetComponentInParent<RoomSetupItem>();
                 end = hit.point;
+            }
+            bool isScreen = item != null && item.TryGetComponent(out PresentationScreen _);
+
+            // With the workshop closed, the room is just a room. Only a screen still reacts.
+            if (!isWorkshopOpen && !isScreen)
+            {
+                PointAt(null);
+                rig.HidePointer();
+                return;
             }
             rig.ShowPointer(end, item != null ? Color.green : Color.white);
             PointAt(item);
@@ -417,33 +436,81 @@ namespace BugFreeProductions.Tools
             {
                 return;
             }
+            if (isScreen)
+            {
+                UpdateSlides(item.GetComponent<PresentationScreen>());
+            }
+            if (!isWorkshopOpen)
+            {
+                return;
+            }
 
-            if (input.Select)
+            if (input.Store)
             {
-                PickUp(item);
+                StorePointedItem();
             }
-            else if (input.PutAway)
+            else
             {
-                pointedItem = null;
-                placedItems.Remove(item);
-                item.RemoveItem();
-                SaveRoom();
-                RefreshInventory();
-            }
-            else if (item.TryGetComponent(out PresentationScreen screen))
-            {
-                if (input.NextSlide)
-                {
-                    screen.NextSlide();
-                }
-                else if (input.PreviousSlide)
-                {
-                    screen.PreviousSlide();
-                }
+                UpdatePickUp();
             }
         }
 
-        private void PointAt(PlacableFactoryItem item)
+        private void UpdateSlides(PresentationScreen screen)
+        {
+            if (input.NextSlide)
+            {
+                screen.NextSlide();
+            }
+            else if (input.PreviousSlide)
+            {
+                screen.PreviousSlide();
+            }
+        }
+
+        private void StorePointedItem()
+        {
+            RoomSetupItem item = pointedItem;
+            PointAt(null);
+            placedItems.Remove(item);
+            item.Item.RemoveItem();
+            sounds.Store();
+            SaveRoom();
+            RefreshMenu();
+        }
+
+        // A short press takes the item. Holding the button on a table takes its chairs along.
+        private void UpdatePickUp()
+        {
+            if (input.Select)
+            {
+                isPressing = true;
+                pressTime = Time.time;
+            }
+            if (!isPressing)
+            {
+                return;
+            }
+
+            if (chairsAtTable.Count == 0 || !input.SelectHeld)
+            {
+                PickUp(new List<RoomSetupItem>());
+            }
+            else if (Time.time - pressTime >= HOLD_FOR_GROUP)
+            {
+                PickUp(chairsAtTable);
+            }
+        }
+
+        private void PickUp(List<RoomSetupItem> chairs)
+        {
+            RoomSetupItem item = pointedItem;
+            PointAt(null);
+            hand.PickUp(item, chairs, rig.Head.position);
+            sounds.PickUp();
+            RefreshMenu();
+        }
+
+        private void PointAt(RoomSetupItem item)
         {
             if (item == pointedItem)
             {
@@ -451,96 +518,51 @@ namespace BugFreeProductions.Tools
             }
             if (pointedItem != null)
             {
-                pointedItem.GetComponent<PlacableItemHighlighter>().DeHighlight();
+                pointedItem.Show(RoomSetupItem.Look.Normal);
             }
 
-            // A screen keeps showing its slide while the teacher points at it.
             pointedItem = item;
-            if (item != null && !item.TryGetComponent(out PresentationScreen _))
+            isPressing = false;
+            chairsAtTable = new List<RoomSetupItem>();
+            if (item == null || !isWorkshopOpen)
             {
-                item.GetComponent<PlacableItemHighlighter>().HighlighPositive();
+                return;
             }
-        }
 
-        // Furniture must not tip over or slide while the teacher arranges the room.
-        private static void HoldStill(PlacableFactoryItem item)
-        {
-            item.GetComponent<Rigidbody>().isKinematic = true;
-        }
-
-        private static Bounds MeasureItem(PlacableFactoryItem item)
-        {
-            Bounds bounds = new Bounds();
-            bool isFirst = true;
-            Matrix4x4 toItem = item.transform.worldToLocalMatrix;
-
-            foreach (MeshFilter mesh in item.GetComponentsInChildren<MeshFilter>())
+            item.Show(RoomSetupItem.Look.PointedAt);
+            if (item.Category != RoomSetupInventory.TABLES)
             {
-                Bounds own = mesh.sharedMesh.bounds;
-                Matrix4x4 meshToItem = toItem * mesh.transform.localToWorldMatrix;
-                for (int i = 0; i < 8; i++)
+                return;
+            }
+            foreach (RoomSetupItem chair in placedItems)
+            {
+                if (chair.Category == RoomSetupInventory.CHAIRS && TableOf(chair) == item)
                 {
-                    Vector3 corner = own.center + Vector3.Scale(own.extents,
-                        new Vector3((i & 1) == 0 ? -1 : 1, (i & 2) == 0 ? -1 : 1, (i & 4) == 0 ? -1 : 1));
-                    corner = meshToItem.MultiplyPoint3x4(corner);
-                    if (isFirst)
-                    {
-                        bounds = new Bounds(corner, Vector3.zero);
-                        isFirst = false;
-                    }
-                    bounds.Encapsulate(corner);
+                    chairsAtTable.Add(chair);
                 }
             }
-            return bounds;
-        }
-        #endregion
-
-        #region Menu
-        private void RefreshInventory()
-        {
-            menu.ShowInventory(isInventoryOpen, CountInRoom);
         }
 
-        private int CountInRoom(string id)
+        // The nearest table, if the chair is close enough to sit at it.
+        private RoomSetupItem TableOf(RoomSetupItem chair)
         {
-            int count = 0;
-            foreach (PlacableFactoryItem item in placedItems)
+            RoomSetupItem nearest = null;
+            float reach = CHAIR_REACH;
+            foreach (RoomSetupItem table in placedItems)
             {
-                if (item.ID == id)
+                if (table.Category != RoomSetupInventory.TABLES)
                 {
-                    count++;
+                    continue;
+                }
+                float distance = RoomSnap.DistanceToTable(
+                    chair.transform.position, table.transform.position, table.transform.eulerAngles.y, table.Bounds);
+                if (distance < reach)
+                {
+                    reach = distance;
+                    nearest = table;
                 }
             }
-            return count;
-        }
-
-        private string Hints()
-        {
-            bool isVR = input.IsVR;
-            string select = isVR ? "Trigger" : "Click";
-            string putAway = isVR ? "B" : "Right click";
-            string toggle = isVR ? "Y" : "Tab";
-
-            if (heldItem != null)
-            {
-                string turn = isVR ? "Right stick" : "Q E";
-                string hint = $"{select}: place   {turn}: turn   {putAway}: {(isHeldItemNew ? "put away" : "cancel move")}";
-                if (isInventoryOpen)
-                {
-                    hint += $"   {(isVR ? "Left stick" : "Arrows")}: browse";
-                }
-                return isHeldItemNew ? $"{hint}   {toggle}: {(isInventoryOpen ? "close" : "inventory")}" : hint;
-            }
-
-            if (pointedItem != null)
-            {
-                string hint = $"{select}: move   {putAway}: put away";
-                return pointedItem.TryGetComponent(out PresentationScreen _)
-                    ? $"{hint}   {(isVR ? "A" : "N")}: next slide   {(isVR ? "X" : "P")}: previous slide"
-                    : hint;
-            }
-
-            return $"{toggle}: inventory   {(isVR ? "Left stick" : "W A S D")}: walk   {(isVR ? "Menu" : "M")}: save and leave";
+            return nearest;
         }
         #endregion
     }

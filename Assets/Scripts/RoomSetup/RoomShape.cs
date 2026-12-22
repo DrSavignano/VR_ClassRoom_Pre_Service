@@ -203,6 +203,16 @@ namespace BugFreeProductions.Tools
         }
 
         /// <summary>
+        /// Brings a point on the floor back to at most this far from the teacher.
+        /// </summary>
+        public static Vector3 KeepNear(Vector3 position, Vector3 teacher, float distance)
+        {
+            Vector3 away = position - teacher;
+            away.y = 0;
+            return position - away * Mathf.Max(0, 1 - distance / Mathf.Max(away.magnitude, distance));
+        }
+
+        /// <summary>
         /// Lines an item up on a wall, slid along and up or down so that it fits.
         /// </summary>
         /// <returns>False if the item is too big for that wall</returns>

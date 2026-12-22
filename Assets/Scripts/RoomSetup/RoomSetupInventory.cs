@@ -12,8 +12,11 @@ namespace BugFreeProductions.Tools
     {
         private const string ITEM_FOLDER = "RoomSetupItems";
 
+        public const string CHAIRS = "Chairs";
+        public const string TABLES = "Tables";
+
         // The order on screen. A category that is not listed comes last.
-        private static readonly string[] CATEGORY_ORDER = { "Chairs", "Tables", "Boards", "Screens", "Windows" };
+        private static readonly string[] CATEGORY_ORDER = { CHAIRS, TABLES, "Boards", "Screens", "Windows" };
 
         private readonly List<string> categories = new List<string>();
         private readonly List<List<ItemSO>> items = new List<List<ItemSO>>();
@@ -50,31 +53,57 @@ namespace BugFreeProductions.Tools
         public int ItemIndex { get { return item; } }
         public ItemSO Selected { get { return items[category][item]; } }
 
+        /// <summary>True while an item is being chosen, false while a category is</summary>
+        public bool IsCategoryOpen { get; private set; }
+
         /// <summary>
-        /// Moves the selection. Going past the last item of a category continues in the next category.
+        /// Moves through the menu as in Fallout 4: sideways within a row, down into a category and up out of it.
         /// </summary>
-        /// <param name="step">x moves between items, y moves between categories (up is the previous one)</param>
-        public void Browse(Vector2Int step)
+        /// <param name="step">x moves sideways, y is 1 for up and -1 for down</param>
+        /// <returns>False if there was nowhere to go</returns>
+        public bool Browse(Vector2Int step)
         {
             if (step.y != 0)
             {
-                category = Wrap(category - step.y, categories.Count);
+                bool isOpening = step.y < 0;
+                if (isOpening == IsCategoryOpen)
+                {
+                    return false;
+                }
+                IsCategoryOpen = isOpening;
+                return true;
+            }
+
+            if (IsCategoryOpen)
+            {
+                if (Items.Count == 1)
+                {
+                    return false;
+                }
+                item = Wrap(item + step.x, Items.Count);
+            }
+            else
+            {
+                category = Wrap(category + step.x, categories.Count);
                 item = 0;
             }
-            else if (step.x != 0)
+            return true;
+        }
+
+        /// <summary>The category of an item, or an empty name for one that is not in the inventory.</summary>
+        public string CategoryOf(string id)
+        {
+            for (int i = 0; i < categories.Count; i++)
             {
-                item += step.x;
-                if (item < 0)
+                foreach (ItemSO entry in items[i])
                 {
-                    category = Wrap(category - 1, categories.Count);
-                    item = Items.Count - 1;
-                }
-                else if (item >= Items.Count)
-                {
-                    category = Wrap(category + 1, categories.Count);
-                    item = 0;
+                    if (entry.Id == id)
+                    {
+                        return categories[i];
+                    }
                 }
             }
+            return string.Empty;
         }
 
         private static int Wrap(int index, int count)
