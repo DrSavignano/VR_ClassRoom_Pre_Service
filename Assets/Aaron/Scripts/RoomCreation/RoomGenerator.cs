@@ -4,7 +4,6 @@ using BugFreeProductions.Tools;
 using Oculus.Interaction.Locomotion;
 using System;
 using System.Collections.Generic;
-using Unity.VisualScripting;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.Rendering;
