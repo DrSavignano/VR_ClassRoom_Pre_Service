@@ -21,9 +21,13 @@ public class StartMenuManager : MonoBehaviour
     [SerializeField] private GameObject buttonPrefab;
     [SerializeField] private TMP_InputField textInput;
 
+    // True when the teacher chose room setup, so rooms open there instead of in the classroom
+    private bool isRoomSetup = false;
+
     private void Start()
     {
         PopulateRoomButtons();
+        AddRoomSetupButton();
     }
 
     #region UI Navigation Methods
@@ -34,6 +38,33 @@ public class StartMenuManager : MonoBehaviour
     {
         startButtonPanel.SetActive(false);
         createOrSelectRoomPanel.SetActive(true);
+    }
+
+    /// <summary>
+    /// Handler for the room setup button - the room created or selected next opens in the setup mode
+    /// </summary>
+    private void RoomSetupButtonPressed()
+    {
+        isRoomSetup = true;
+        StartButtonPressed();
+    }
+
+    /// <summary>
+    /// Adds the room setup button as a copy of the start button, just below it
+    /// </summary>
+    private void AddRoomSetupButton()
+    {
+        Button startButton = startButtonPanel.GetComponentInChildren<Button>(true);
+        Button setupButton = Instantiate(startButton, startButton.transform.parent);
+        setupButton.name = "Room Setup Button";
+        setupButton.GetComponentInChildren<TMP_Text>(true).text = "Room Setup";
+
+        // The copy also has the start button's own click handler
+        setupButton.onClick = new Button.ButtonClickedEvent();
+        setupButton.onClick.AddListener(RoomSetupButtonPressed);
+
+        RectTransform rect = (RectTransform)setupButton.transform;
+        rect.anchoredPosition += Vector2.down * (rect.rect.height + 15);
     }
 
     /// <summary>
@@ -61,9 +92,10 @@ public class StartMenuManager : MonoBehaviour
     /// </summary>
     public void CreateRoomWithName()
     {
-        JSONPlacementMannager.Instance.RoomConfigPath = textInput.text;
+        bool isUnnamedSetup = isRoomSetup && string.IsNullOrWhiteSpace(textInput.text);
+        JSONPlacementMannager.Instance.RoomConfigPath = isUnnamedSetup ? JSONPlacementMannager.Instance.NotRoom : textInput.text;
         Debug.Log("Creating room with name: " + textInput.text);
-        SceneManager.LoadScene(1);
+        LoadRoomScene();
     }
 
     /// <summary>
@@ -73,7 +105,22 @@ public class StartMenuManager : MonoBehaviour
     public void SelectAndLoadIntoRoom(string room)
     {
         JSONPlacementMannager.Instance.RoomConfigPath = room;
-        SceneManager.LoadScene(1);
+        LoadRoomScene();
+    }
+
+    /// <summary>
+    /// Opens the chosen room in the setup mode or in the classroom
+    /// </summary>
+    private void LoadRoomScene()
+    {
+        if (isRoomSetup)
+        {
+            SceneManager.LoadScene(RoomSetupController.SCENE_NAME);
+        }
+        else
+        {
+            SceneManager.LoadScene(1);
+        }
     }
 
     /// <summary>
