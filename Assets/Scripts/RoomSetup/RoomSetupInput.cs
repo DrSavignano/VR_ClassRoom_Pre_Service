@@ -26,7 +26,7 @@ namespace BugFreeProductions.Tools
 
         public RoomSetupInput()
         {
-            IsVR = XRSettings.isDeviceActive || Application.platform == RuntimePlatform.Android;
+            IsVR = (UnityEngine.XR.Management.XRGeneralSettings.Instance != null && UnityEngine.XR.Management.XRGeneralSettings.Instance.Manager != null && UnityEngine.XR.Management.XRGeneralSettings.Instance.Manager.activeLoader != null) || Application.platform == RuntimePlatform.Android;
         }
 
         public bool IsVR { get; }
