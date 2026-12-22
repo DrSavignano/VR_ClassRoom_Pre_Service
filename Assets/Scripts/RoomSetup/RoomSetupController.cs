@@ -111,7 +111,7 @@ namespace BugFreeProductions.Tools
         // It makes a new one when it opens again.
         private void RemoveClassroomInput()
         {
-            foreach (BaseInputManager manager in FindObjectsOfType<BaseInputManager>(true))
+            foreach (BaseInputManager manager in FindObjectsByType<BaseInputManager>(FindObjectsInactive.Include, FindObjectsSortMode.None))
             {
                 Destroy(manager.gameObject);
             }
