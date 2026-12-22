@@ -18,6 +18,9 @@ namespace BugFreeProductions.Tools
         private const float REACH = 30f;
         private const float ALLOWED_OVERLAP = 0.02f;
 
+        // Just past the inventory bar, so looking down does not bring the item in hand up to the teacher's face
+        private const float HOLD_DISTANCE = 0.9f;
+
         [SerializeField] private Vector3 blankRoomSize = new Vector3(9, 3.2f, 7);
         [SerializeField] private Material floorMaterial;
         [SerializeField] private Material wallMaterial;
@@ -296,6 +299,7 @@ namespace BugFreeProductions.Tools
                 {
                     return false;
                 }
+                floorPoint = RoomShape.KeepAway(floorPoint, heldYaw, heldBounds, rig.Head.position, HOLD_DISTANCE);
                 position = room.KeepInside(floorPoint, heldYaw, heldBounds);
                 fits = room.Contains(position);
                 heldItem.transform.SetPositionAndRotation(position, Quaternion.Euler(0, heldYaw, 0));

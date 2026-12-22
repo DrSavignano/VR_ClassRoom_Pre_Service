@@ -189,6 +189,20 @@ namespace BugFreeProductions.Tools
         }
 
         /// <summary>
+        /// Moves a floor item straight away from the teacher until its whole footprint is at least this far off.
+        /// </summary>
+        public static Vector3 KeepAway(Vector3 position, float yaw, Bounds bounds, Vector3 teacher, float distance)
+        {
+            Vector3 away = Direction(Yaw(position - teacher));
+            float right = Vector3.Dot(away, Direction(yaw + 90));
+            float forward = Vector3.Dot(away, Direction(yaw));
+            float nearest = Vector3.Dot(away, position - teacher) +
+                            right * bounds.center.x + forward * bounds.center.z -
+                            Mathf.Abs(right) * bounds.extents.x - Mathf.Abs(forward) * bounds.extents.z;
+            return position + away * Mathf.Max(0, distance - nearest);
+        }
+
+        /// <summary>
         /// Lines an item up on a wall, slid along and up or down so that it fits.
         /// </summary>
         /// <returns>False if the item is too big for that wall</returns>

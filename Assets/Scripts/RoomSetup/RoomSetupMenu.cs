@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
+using UnityEngine.Rendering;
 using UnityEngine.UI;
 
 namespace BugFreeProductions.Tools
@@ -14,6 +15,7 @@ namespace BugFreeProductions.Tools
         private const float WIDTH = 900;
         private const float UNITS_PER_PIXEL = 0.001f;
         private const float CARD_WIDTH = 210;
+        private const int IN_FRONT = 100;
 
         private static readonly Color GREEN = new Color(0.35f, 1f, 0.55f);
         private static readonly Color DIM_GREEN = new Color(0.35f, 1f, 0.55f, 0.45f);
@@ -24,6 +26,10 @@ namespace BugFreeProductions.Tools
         private Transform head;
         private bool isVR;
         private RoomSetupInventory inventory;
+
+        // Drawn over the room, so furniture and walls near the teacher never hide the bar
+        private Material panelMaterial;
+        private Material textMaterial;
 
         private GameObject itemPanel;
         private RectTransform cardRow;
@@ -39,6 +45,7 @@ namespace BugFreeProductions.Tools
 
             Canvas canvas = gameObject.AddComponent<Canvas>();
             canvas.renderMode = RenderMode.WorldSpace;
+            canvas.sortingOrder = IN_FRONT;
             RectTransform root = (RectTransform)transform;
             root.sizeDelta = new Vector2(WIDTH, 400);
             root.localScale = Vector3.one * UNITS_PER_PIXEL;
@@ -61,6 +68,12 @@ namespace BugFreeProductions.Tools
             cardRow = AddPanel(panel, "Items", new Vector2(0, -26), new Vector2(WIDTH, 260), Color.clear);
 
             Follow(1);
+        }
+
+        private void OnDestroy()
+        {
+            Destroy(panelMaterial);
+            Destroy(textMaterial);
         }
 
         private void LateUpdate()
@@ -141,23 +154,40 @@ namespace BugFreeProductions.Tools
             transform.rotation = Quaternion.Slerp(transform.rotation, rotation, step);
         }
 
-        private static RectTransform AddPanel(Transform parent, string name, Vector2 position, Vector2 size, Color color)
+        private RectTransform AddPanel(Transform parent, string name, Vector2 position, Vector2 size, Color color)
         {
             Image image = new GameObject(name).AddComponent<Image>();
             image.color = color;
+            if (panelMaterial == null)
+            {
+                panelMaterial = DrawnOverRoom(image.defaultMaterial);
+            }
+            image.material = panelMaterial;
             image.raycastTarget = false;
             return Place(image.rectTransform, parent, position, size);
         }
 
-        private static TMP_Text AddText(Transform parent, string name, Vector2 position, Vector2 size, float fontSize, Color color)
+        private TMP_Text AddText(Transform parent, string name, Vector2 position, Vector2 size, float fontSize, Color color)
         {
             TextMeshProUGUI text = new GameObject(name).AddComponent<TextMeshProUGUI>();
+            if (textMaterial == null)
+            {
+                textMaterial = DrawnOverRoom(text.fontSharedMaterial);
+            }
+            text.fontSharedMaterial = textMaterial;
             text.fontSize = fontSize;
             text.color = color;
             text.alignment = TextAlignmentOptions.Center;
             text.raycastTarget = false;
             Place(text.rectTransform, parent, position, size);
             return text;
+        }
+
+        private static Material DrawnOverRoom(Material material)
+        {
+            Material copy = new Material(material);
+            copy.SetInt("unity_GUIZTestMode", (int)CompareFunction.Always);
+            return copy;
         }
 
         private static RectTransform Place(RectTransform rect, Transform parent, Vector2 position, Vector2 size)
