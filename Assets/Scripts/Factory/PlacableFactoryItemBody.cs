@@ -53,6 +53,14 @@ namespace BugFreeProductions.Tools
             safeArea = GetComponent<PlacableFactoryItemSafeArea>();
         }
 
+        protected virtual void OnDestroy()
+        {
+            if (rotHelper != null)
+            {
+                Destroy(rotHelper.gameObject);
+            }
+        }
+
         protected virtual void DefaultVars()
         {
             // freeze rb
