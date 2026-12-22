@@ -80,10 +80,10 @@ namespace BugFreeProductions.Tools
             {
                 jsonReader.SpawnObjects("/" + roomConfigPath + objectPlacementPath);
                 #if NotTesting
-                FindObjectOfType<RoomGenerator>().LoadIntoRoom();
-                FindObjectOfType<RoomGenerator>().HideFloorPoints();
+                FindFirstObjectByType<RoomGenerator>().LoadIntoRoom();
+                FindFirstObjectByType<RoomGenerator>().HideFloorPoints();
                 #endif
-                //FindObjectOfType <VRInputMapManager>().SwitchToDefaultMode(false);
+                //FindFirstObjectByType<VRInputMapManager>().SwitchToDefaultMode(false);
             }
             
         }
