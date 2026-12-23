@@ -76,6 +76,12 @@ namespace BugFreeProductions.Tools
                 return;
             }
 
+            if (input.ChangeRoom && hand.IsEmpty && placedItems.Count == 0)
+            {
+                ChangeRoom();
+                return;
+            }
+
             rig.Move(input, room);
 
             if (input.ToggleWorkshop)
@@ -129,17 +135,35 @@ namespace BugFreeProductions.Tools
                 saves.ReadRoomConfig();
             }
 
+            // A room keeps the walls it was saved with. Its height is saved with each corner in centimeters (as the instance id), rooms from before had none.
             List<Vector3> corners = new List<Vector3>();
-            foreach (ObjectPlacement placement in ObjectPlacementReadWrite.Instance.ReadObjectPlacements(SavePath()))
+            float height = 0;
+            if (!RoomTemplates.IsChanging)
             {
-                if (placement.id == saves.RoomID)
+                foreach (ObjectPlacement placement in ObjectPlacementReadWrite.Instance.ReadObjectPlacements(SavePath()))
                 {
-                    corners.Add(new Vector3(placement.tpX, 0, placement.tpZ));
+                    if (placement.id == saves.RoomID)
+                    {
+                        corners.Add(new Vector3(placement.tpX, 0, placement.tpZ));
+                        height = Mathf.Max(height, placement.instanceID / 100f);
+                    }
                 }
             }
-            room = corners.Count >= 3
-                ? new RoomShape(corners, blankRoomSize.y)
-                : RoomShape.Rectangle(blankRoomSize.x, blankRoomSize.z, blankRoomSize.y);
+            RoomTemplates.IsChanging = false;
+
+            if (corners.Count >= 3)
+            {
+                room = new RoomShape(corners, height > 0 ? height : blankRoomSize.y);
+            }
+            else if (RoomTemplates.Selected > 0)
+            {
+                RoomTemplates.Template template = RoomTemplates.Current;
+                room = new RoomShape(new List<Vector3>(template.corners), template.height);
+            }
+            else
+            {
+                room = RoomShape.Rectangle(blankRoomSize.x, blankRoomSize.z, blankRoomSize.y);
+            }
 
             foreach (PlacableFactoryItem item in FindObjectsByType<PlacableFactoryItem>(FindObjectsSortMode.None))
             {
@@ -178,12 +202,20 @@ namespace BugFreeProductions.Tools
             SceneManager.LoadScene(0);
         }
 
+        // Only while nothing stands in the room yet: starts over in the next blank room.
+        private void ChangeRoom()
+        {
+            RoomTemplates.Next();
+            RoomTemplates.IsChanging = true;
+            SceneManager.LoadScene(SceneManager.GetActiveScene().name);
+        }
+
         private void SaveRoom()
         {
             List<ObjectPlacement> placements = new List<ObjectPlacement>();
             foreach (Vector3 corner in room.Corners)
             {
-                placements.Add(new ObjectPlacement(corner.x, 0, corner.z, 0, 0, 0, JSONPlacementMannager.Instance.RoomID));
+                placements.Add(new ObjectPlacement(corner.x, 0, corner.z, 0, 0, 0, JSONPlacementMannager.Instance.RoomID) { instanceID = Mathf.RoundToInt(room.Height * 100) });
             }
             foreach (RoomSetupItem item in placedItems)
             {
@@ -326,9 +358,10 @@ namespace BugFreeProductions.Tools
                 return hint;
             }
 
-            return isWorkshopOpen
+            string change = placedItems.Count == 0 ? Key(isVR ? "LEFT STICK CLICK" : "K", "CHANGE ROOM: " + RoomTemplates.Current.name.ToUpper()) : string.Empty;
+            return change + (isWorkshopOpen
                 ? Key(isVR ? "RIGHT STICK" : "ARROWS", "BROWSE") + Key(isVR ? "STICK DOWN" : "DOWN", "OPEN") + Key(workshop, "CLOSE WORKSHOP") + Key(isVR ? "MENU" : "M", "SAVE AND LEAVE")
-                : Key(workshop, "WORKSHOP") + Key(isVR ? "MENU" : "M", "SAVE AND LEAVE");
+                : Key(workshop, "WORKSHOP") + Key(isVR ? "MENU" : "M", "SAVE AND LEAVE"));
         }
 
         private static string Key(string button, string action)
