@@ -54,17 +54,17 @@ public class InputMapManager : BaseInputManager
 
         if (roomGenerator == null)
         {
-            roomGenerator = FindObjectOfType<RoomGenerator>();
+            roomGenerator = FindFirstObjectByType<RoomGenerator>();
         }
 
         if (itemPlacer == null)
         {
-            itemPlacer = FindObjectOfType<PlacableItemPlacer>();
+            itemPlacer = FindFirstObjectByType<PlacableItemPlacer>();
         }
 
         if (itemRemover == null)
         {
-            itemRemover = FindObjectOfType<PlacableItemRemover>();
+            itemRemover = FindFirstObjectByType<PlacableItemRemover>();
         }
     }
 

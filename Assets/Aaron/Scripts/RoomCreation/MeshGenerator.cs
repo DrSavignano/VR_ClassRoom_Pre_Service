@@ -5,7 +5,6 @@ using Oculus.Interaction.Locomotion;
 using Oculus.Interaction.Surfaces;
 using System;
 using System.Collections.Generic;
-using Unity.VisualScripting;
 using UnityEngine;
 
 public static class MeshGenerator

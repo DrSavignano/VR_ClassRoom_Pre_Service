@@ -111,7 +111,7 @@ namespace BugFreeProductions.Tools
         // It makes a new one when it opens again.
         private void RemoveClassroomInput()
         {
-            foreach (BaseInputManager manager in FindObjectsOfType<BaseInputManager>(true))
+            foreach (BaseInputManager manager in FindObjectsByType<BaseInputManager>(FindObjectsInactive.Include, FindObjectsSortMode.None))
             {
                 Destroy(manager.gameObject);
             }
@@ -141,7 +141,7 @@ namespace BugFreeProductions.Tools
                 ? new RoomShape(corners, blankRoomSize.y)
                 : RoomShape.Rectangle(blankRoomSize.x, blankRoomSize.z, blankRoomSize.y);
 
-            foreach (PlacableFactoryItem item in FindObjectsOfType<PlacableFactoryItem>())
+            foreach (PlacableFactoryItem item in FindObjectsByType<PlacableFactoryItem>(FindObjectsSortMode.None))
             {
                 if (item.ID == saves.RoomID)
                 {

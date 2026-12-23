@@ -46,7 +46,7 @@ namespace BugFreeProductions.ArcadeRacer
         // Make sure there is one GameMode Mannager
         private void SingleRaceManager()
         {
-            GameMode[] gModes = FindObjectsOfType<GameMode>();
+            GameMode[] gModes = FindObjectsByType<GameMode>(FindObjectsSortMode.None);
             if (gModes.Length > 1)
             {
                 Destroy(gameObject);
