@@ -16,7 +16,7 @@ namespace BugFreeProductions.Tools
         public const string TABLES = "Tables";
 
         // The order on screen. A category that is not listed comes last.
-        private static readonly string[] CATEGORY_ORDER = { CHAIRS, TABLES, "Boards", "Screens", "Windows" };
+        private static readonly string[] CATEGORY_ORDER = { CHAIRS, TABLES, "Storage", "Boards", "Screens", "Windows" };
 
         private readonly List<string> categories = new List<string>();
         private readonly List<List<ItemSO>> items = new List<List<ItemSO>>();

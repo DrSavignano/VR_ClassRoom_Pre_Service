@@ -43,6 +43,8 @@ namespace BugFreeProductions.Tools
         public bool NextSlide { get; private set; }
         public bool PreviousSlide { get; private set; }
         public bool Leave { get; private set; }
+        /// <summary>Switch to the next blank room, while the room is still empty</summary>
+        public bool ChangeRoom { get; private set; }
 
         /// <summary>One step through the menu: x is sideways, y is up or down a level</summary>
         public Vector2Int Browse { get; private set; }
@@ -80,6 +82,7 @@ namespace BugFreeProductions.Tools
             NextSlide = OVRInput.GetDown(OVRInput.Button.SecondaryIndexTrigger);
             PreviousSlide = OVRInput.GetDown(OVRInput.Button.PrimaryIndexTrigger);
             Leave = OVRInput.GetDown(OVRInput.Button.Start);
+            ChangeRoom = OVRInput.GetDown(OVRInput.Button.PrimaryThumbstick);
 
             Turn = RepeatTurn(
                 (OVRInput.Get(OVRInput.Button.SecondaryIndexTrigger) ? 1 : 0) -
@@ -105,6 +108,7 @@ namespace BugFreeProductions.Tools
             NextSlide = Input.GetKeyDown(KeyCode.N);
             PreviousSlide = Input.GetKeyDown(KeyCode.P);
             Leave = Input.GetKeyDown(KeyCode.M);
+            ChangeRoom = Input.GetKeyDown(KeyCode.K);
 
             int down = Pressed(KeyCode.DownArrow) + Pressed(KeyCode.Return);
             Browse = new Vector2Int(
